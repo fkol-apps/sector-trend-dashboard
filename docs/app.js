@@ -45,7 +45,46 @@
     chips: document.getElementById("timeframe-chips"),
     dialog: document.getElementById("detail"),
     dialogBody: document.getElementById("detail-body"),
+    watchlist: document.getElementById("watchlist"),
   };
+
+  // ------------------------------------------------------------ ピン留め
+  // 保存先はブラウザのローカルストレージ。端末ごとに独立するので、
+  // 別の端末へ移したいときは「共有」でURLに載せて開き直してもらう。
+  const PIN_KEY = "trends.pins.v1";
+
+  function loadPins() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PIN_KEY) || "{}");
+      const out = {};
+      for (const m of MARKETS) out[m] = Array.isArray(raw[m]) ? raw[m].filter((t) => typeof t === "string") : [];
+      return out;
+    } catch {
+      return Object.fromEntries(MARKETS.map((m) => [m, []]));
+    }
+  }
+
+  function savePins() {
+    try {
+      localStorage.setItem(PIN_KEY, JSON.stringify(pins));
+    } catch {
+      /* プライベートモード等で保存できなくても、その回の表示は動かす */
+    }
+  }
+
+  const pins = loadPins();
+
+  const isPinned = (ticker) => pins[state.market].includes(ticker);
+
+  function togglePin(ticker) {
+    const list = pins[state.market];
+    const i = list.indexOf(ticker);
+    if (i >= 0) list.splice(i, 1);
+    else list.push(ticker);
+    savePins();
+    renderWatchlist();
+    syncPinButtons();
+  }
 
   // ------------------------------------------------------------ 表示ヘルパ
   const nf = (digits) =>
@@ -148,6 +187,33 @@
     return "—";
   }
 
+  /** タイル・セルの隅に置く★。押しても詳細は開かない。 */
+  function pinButton(ticker, extraClass = "") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `pin-btn ${extraClass}`.trim();
+    btn.dataset.pinFor = ticker;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      togglePin(ticker);
+    });
+    syncPinButton(btn);
+    return btn;
+  }
+
+  function syncPinButton(btn) {
+    const on = isPinned(btn.dataset.pinFor);
+    btn.textContent = on ? "★" : "☆";
+    btn.classList.toggle("is-on", on);
+    btn.setAttribute("aria-pressed", String(on));
+    btn.title = on ? "ピン留めを外す" : "ピン留めして追跡する";
+    btn.setAttribute("aria-label", btn.title);
+  }
+
+  function syncPinButtons() {
+    for (const btn of document.querySelectorAll(".pin-btn")) syncPinButton(btn);
+  }
+
   function yahooUrl(ticker, market) {
     return market === "jp"
       ? `https://finance.yahoo.co.jp/quote/${encodeURIComponent(ticker)}`
@@ -194,6 +260,8 @@
     retValue.textContent = formatPct(sc.return);
     ret.append(retLabel, retValue);
     tile.appendChild(ret);
+
+    tile.appendChild(pinButton(stock.ticker));
 
     tile.setAttribute(
       "aria-label",
@@ -259,6 +327,7 @@
 
   function render() {
     const shown = activeTimeframes();
+    renderWatchlist();
     el.board.textContent = "";
     el.board.classList.toggle("is-map", state.view === "map");
     el.boardHead.hidden = state.view !== "list";
@@ -342,7 +411,7 @@
     ret.className = "cell-ret";
     ret.textContent = formatPct(sc.return, 0);
 
-    cell.append(ticker, name, ret);
+    cell.append(ticker, name, ret, pinButton(stock.ticker));
     cell.title =
       `${stock.name}（${stock.ticker}）
 ` +
@@ -479,6 +548,233 @@
     const b = document.createElement("b");
     b.textContent = text;
     return b;
+  }
+
+  // ------------------------------------------------------------ ピン留めパネル
+  /** ピン留めした銘柄の今の立ち位置を、盤面の上にまとめて出す。 */
+  function renderWatchlist() {
+    const data = state.data;
+    const list = pins[state.market];
+    el.watchlist.textContent = "";
+
+    if (!data) {
+      el.watchlist.hidden = true;
+      return;
+    }
+    el.watchlist.hidden = false;
+
+    const head = document.createElement("header");
+    head.className = "watch-head";
+
+    const title = document.createElement("h2");
+    title.textContent = "ピン留め";
+    const count = document.createElement("span");
+    count.className = "watch-count";
+    count.textContent = list.length ? `${list.length}銘柄` : "まだありません";
+    head.append(title, count);
+
+    const actions = document.createElement("div");
+    actions.className = "watch-actions";
+    actions.append(buildPinSearch());
+
+    if (list.length) {
+      const share = document.createElement("button");
+      share.type = "button";
+      share.className = "watch-btn";
+      share.textContent = "共有";
+      share.title = "別の端末で開くためのリンクをコピーする";
+      share.addEventListener("click", () => copyShareLink(share));
+      actions.appendChild(share);
+
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "watch-btn";
+      clear.textContent = "すべて外す";
+      clear.addEventListener("click", () => {
+        if (!confirm(`ピン留めした${list.length}銘柄をすべて外しますか？`)) return;
+        pins[state.market] = [];
+        savePins();
+        renderWatchlist();
+        syncPinButtons();
+      });
+      actions.appendChild(clear);
+    }
+    head.appendChild(actions);
+    el.watchlist.appendChild(head);
+
+    if (!list.length) {
+      const hint = document.createElement("p");
+      hint.className = "watch-hint";
+      hint.textContent =
+        "タイルの☆を押すか、上の入力欄から銘柄を追加すると、ここに並べて追跡できます。" +
+        "上位3銘柄から外れた後も残り続けます。";
+      el.watchlist.appendChild(hint);
+      return;
+    }
+
+    const grid = document.createElement("div");
+    grid.className = "watch-grid";
+    for (const ticker of list) grid.appendChild(buildWatchCard(ticker));
+    el.watchlist.appendChild(grid);
+  }
+
+  /** ピン留め銘柄1件。各時間軸で今どのあたりにいるかを並べる。 */
+  function buildWatchCard(ticker) {
+    const data = state.data;
+    const info = data.all?.[ticker];
+    const card = document.createElement("div");
+    card.className = "watch-card";
+
+    if (!info) {
+      // フィルタ落ち・上場廃止などで、その日のデータに居ない場合
+      card.classList.add("is-missing");
+      const name = document.createElement("div");
+      name.className = "watch-name";
+      name.textContent = ticker;
+      const note = document.createElement("div");
+      note.className = "watch-missing";
+      note.textContent = "本日のデータに無し";
+      card.append(name, note, pinButton(ticker));
+      return card;
+    }
+
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "watch-open";
+    open.addEventListener("click", () => openDetail(ticker, bestTimeframe(info)));
+
+    const top = document.createElement("div");
+    top.className = "watch-top";
+    const tk = document.createElement("span");
+    tk.className = "watch-ticker";
+    tk.textContent = ticker;
+    const chg = document.createElement("span");
+    chg.className = "watch-chg " + (info.chg_pct > 0 ? "up" : info.chg_pct < 0 ? "down" : "flat");
+    chg.textContent = info.chg_pct == null ? "—" : formatSigned(info.chg_pct, 2) + "%";
+    top.append(tk, chg);
+
+    const name = document.createElement("div");
+    name.className = "watch-name";
+    name.textContent = info.name;
+    name.title = info.name;
+
+    const price = document.createElement("div");
+    price.className = "watch-price";
+    price.textContent = formatPrice(info.price, data.currency);
+
+    const scores = document.createElement("div");
+    scores.className = "watch-scores";
+    for (const tf of TIMEFRAME_ORDER) {
+      const sc = info.scores?.[tf] || {};
+      const tint = cellTint(sc.score);
+      const item = document.createElement("span");
+      item.className = "watch-score";
+      item.style.setProperty("--c", tint.rgb);
+      item.style.setProperty("--a", tint.alpha);
+      item.title =
+        `${TIMEFRAME_LABEL[tf]}: スコア${formatSigned(sc.score)} ／ ` +
+        `市場全体 ${sc.rank ?? "—"}位 ／ ${RETURN_LABEL[tf]}リターン${formatPct(sc.return)}`;
+
+      const label = document.createElement("b");
+      label.textContent = TIMEFRAME_LABEL[tf];
+      const value = document.createElement("span");
+      value.textContent = formatSigned(sc.score);
+      const rank = document.createElement("i");
+      rank.textContent = sc.rank ? `${sc.rank}位` : "—";
+      item.append(label, value, rank);
+      scores.appendChild(item);
+    }
+
+    open.append(top, name, price, scores);
+    card.append(open, pinButton(ticker));
+    return card;
+  }
+
+  /** そのときいちばんスコアの高い時間軸（詳細を開いたとき最初に強調する面）。 */
+  function bestTimeframe(info) {
+    let best = "long";
+    let bestScore = -Infinity;
+    for (const tf of TIMEFRAME_ORDER) {
+      const v = info.scores?.[tf]?.score ?? -Infinity;
+      if (v > bestScore) { bestScore = v; best = tf; }
+    }
+    return best;
+  }
+
+  /** 銘柄を名前・コードで探して追加する小さな検索欄。 */
+  function buildPinSearch() {
+    const wrap = document.createElement("div");
+    wrap.className = "pin-search";
+
+    const input = document.createElement("input");
+    input.type = "search";
+    input.className = "pin-search-input";
+    input.placeholder = "銘柄を追加（コード・社名）";
+    input.setAttribute("aria-label", "ピン留めする銘柄を探す");
+
+    const results = document.createElement("div");
+    results.className = "pin-results";
+    results.hidden = true;
+
+    const close = () => { results.hidden = true; results.textContent = ""; };
+
+    input.addEventListener("input", () => {
+      const q = input.value.trim().toLowerCase();
+      results.textContent = "";
+      if (q.length < 1) { close(); return; }
+
+      const all = state.data?.all || {};
+      const hits = Object.entries(all)
+        .filter(([t, v]) => t.toLowerCase().includes(q) || v.name.toLowerCase().includes(q))
+        .slice(0, 8);
+
+      if (!hits.length) {
+        const none = document.createElement("div");
+        none.className = "pin-result is-none";
+        none.textContent = "該当なし";
+        results.appendChild(none);
+      }
+      for (const [t, v] of hits) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "pin-result";
+        const tk = document.createElement("span");
+        tk.className = "pin-result-ticker";
+        tk.textContent = t;
+        const nm = document.createElement("span");
+        nm.textContent = v.name;
+        const mark = document.createElement("i");
+        mark.textContent = isPinned(t) ? "★" : "";
+        btn.append(tk, nm, mark);
+        btn.addEventListener("click", () => {
+          if (!isPinned(t)) togglePin(t);
+          input.value = "";
+          close();
+        });
+        results.appendChild(btn);
+      }
+      results.hidden = false;
+    });
+
+    input.addEventListener("blur", () => setTimeout(close, 150));
+    wrap.append(input, results);
+    return wrap;
+  }
+
+  /** ピン留めを別の端末へ移すためのリンクをコピーする。 */
+  async function copyShareLink(button) {
+    const params = new URLSearchParams(location.search);
+    params.set("market", state.market);
+    params.set("pins", pins[state.market].join(","));
+    const url = `${location.origin}${location.pathname}?${params.toString()}`;
+    const label = button.textContent;
+    try {
+      await navigator.clipboard.writeText(url);
+      button.textContent = "コピーしました";
+    } catch {
+      prompt("このリンクを別の端末で開いてください", url);
+    }
+    setTimeout(() => { button.textContent = label; }, 1800);
   }
 
   // ------------------------------------------------------------ 詳細チャート
@@ -678,8 +974,23 @@
   // ------------------------------------------------------------ モーダル
   function openDetail(ticker, timeframe) {
     const data = state.data;
-    const stock = data.stocks[ticker];
-    if (!stock) return;
+    // 上位3銘柄はチャートと内訳つき。ピン留めしただけの銘柄は軽い記録しかないので、
+    // 出せるところ（値段・騰落・スコアと順位）だけを出す。
+    const full = data.stocks[ticker];
+    const light = data.all?.[ticker];
+    if (!full && !light) return;
+
+    const stock = full || {
+      ticker,
+      name: light.name,
+      sector: light.sector,
+      price: light.price,
+      chg_pct: light.chg_pct,
+      last_date: data.price_date,
+      fundamentals: { per: light.per, loss: light.loss },
+      metrics: {},
+      scores: light.scores,
+    };
 
     el.dialogBody.textContent = "";
 
@@ -695,13 +1006,19 @@
     sub.textContent = `${stock.ticker} ／ ${sectorJa} ／ ${data.label}`;
     titles.append(h2, sub);
 
+    const pin = pinButton(stock.ticker, "pin-btn-modal");
+
     const close = document.createElement("button");
     close.type = "button";
     close.className = "modal-close";
     close.setAttribute("aria-label", "閉じる");
     close.textContent = "×";
     close.addEventListener("click", () => el.dialog.close());
-    head.append(titles, close);
+
+    const headActions = document.createElement("div");
+    headActions.className = "modal-actions";
+    headActions.append(pin, close);
+    head.append(titles, headActions);
 
     const summary = document.createElement("div");
     summary.className = "modal-summary";
@@ -732,6 +1049,23 @@
 
     const figure = document.createElement("figure");
     figure.className = "chart-figure";
+    if (!full) {
+      // 掲載外の銘柄はチャート系列を持たせていない（全銘柄分を載せるとファイルが数十MBになる）
+      const note = document.createElement("p");
+      note.className = "modal-limited";
+      note.textContent =
+        "この銘柄は現在どのセクターの上位3銘柄にも入っていないため、" +
+        "チャート・スコア内訳・PERは収録していません（全銘柄分を載せるとファイルが重くなるため）。" +
+        "上位に入れば自動的に表示されます。値動きは下のリンクから確認できます。";
+      figure.appendChild(note);
+      const cards0 = document.createElement("div");
+      cards0.className = "score-cards";
+      for (const tf of TIMEFRAME_ORDER) cards0.appendChild(buildLightScoreCard(stock, tf, tf === timeframe));
+      el.dialogBody.append(head, summary, figure, cards0, buildModalFooter(stock, data));
+      if (!el.dialog.open) el.dialog.showModal();
+      close.focus();
+      return;
+    }
     figure.appendChild(buildChart(stock, data.currency));
     figure.appendChild(buildLegend(stock, data.currency));
     const cap = document.createElement("figcaption");
@@ -749,6 +1083,12 @@
       "スコアはこの市場のユニバース内での相対評価です。" +
       "PER は時価総額 ÷ 純利益（直近12ヶ月）で、参考値です。銘柄の選定には使っていません。";
 
+    el.dialogBody.append(head, summary, figure, cards, note, buildModalFooter(stock, data));
+    if (!el.dialog.open) el.dialog.showModal();
+    close.focus();
+  }
+
+  function buildModalFooter(stock, data) {
     const footer = document.createElement("footer");
     footer.className = "modal-foot";
     const link = document.createElement("a");
@@ -758,10 +1098,34 @@
     link.className = "external-link";
     link.textContent = "Yahoo Finance で見る ↗";
     footer.appendChild(link);
+    return footer;
+  }
 
-    el.dialogBody.append(head, summary, figure, cards, note, footer);
-    if (!el.dialog.open) el.dialog.showModal();
-    close.focus();
+  /** 掲載外の銘柄用。内訳は無いので、スコアと順位とリターンだけのカードにする。 */
+  function buildLightScoreCard(stock, timeframe, highlight) {
+    const sc = stock.scores?.[timeframe] || {};
+    const card = document.createElement("section");
+    card.className = "score-card" + (highlight ? " is-active" : "");
+
+    const head = document.createElement("header");
+    head.className = "score-card-head";
+    const title = document.createElement("span");
+    title.className = "score-card-title";
+    title.textContent = `${TIMEFRAME_LABEL[timeframe]}（${TIMEFRAME_NOTE[timeframe]}）`;
+    const total = document.createElement("span");
+    const tint = tintFor(sc.score);
+    total.className = "score";
+    total.style.setProperty("--tint-rgb", tint.rgb);
+    total.textContent = formatSigned(sc.score);
+    head.append(title, total);
+
+    const sub = document.createElement("p");
+    sub.className = "score-card-sub";
+    sub.textContent =
+      `${RETURN_LABEL[timeframe]}リターン ${formatPct(sc.return)} ／ 市場全体 ${sc.rank ?? "—"}位`;
+
+    card.append(head, sub);
+    return card;
   }
 
   // ------------------------------------------------------------ コントロール
@@ -874,6 +1238,17 @@
 
     const view = params.get("view");
     if (VIEWS.includes(view)) state.view = view;
+
+    // ?pins=7203.T,6758.T で別端末から持ち込めるようにする（既存の分とまとめる）
+    const incoming = (params.get("pins") || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (incoming.length) {
+      const target = pins[state.market];
+      for (const t of incoming) if (!target.includes(t)) target.push(t);
+      savePins();
+    }
 
     const tf = (params.get("tf") || "")
       .split(",")

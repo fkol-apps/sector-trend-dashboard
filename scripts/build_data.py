@@ -345,6 +345,35 @@ def build_stock_entry(
     }
 
 
+def build_light_entry(
+    ticker: str, universe_row: dict, metrics_row: pd.Series,
+    scored: dict, ranks: dict, fundamentals: dict | None = None,
+) -> dict:
+    """ピン留め（ウォッチリスト）用の軽い1銘柄。
+
+    上位3銘柄に入らなかった銘柄もユーザーが追跡できるよう、
+    フィルタを通った全銘柄について「今いくらで、各時間軸で何位か」だけを持たせる。
+    チャート系列やスコア内訳は入れない（ファイルが数十MBになるため）。
+    """
+    fund = (fundamentals or {}).get(ticker, {})
+    return {
+        "name": universe_row["name"],
+        "sector": universe_row["sector"],
+        "price": _r(metrics_row["price"]),
+        "chg_pct": _r(metrics_row["chg_pct"]),
+        "per": fund.get("per"),
+        "loss": fund.get("loss"),
+        "scores": {
+            tf: {
+                "score": _r(res["score"].at[ticker], 3),
+                "rank": ranks[tf].get(ticker),
+                "return": _r(metrics_row.get(TIMEFRAME_RETURN[tf]), 4),
+            }
+            for tf, res in scored.items()
+        },
+    }
+
+
 def build_payload(
     market: str, cfg: dict, sector_map: dict, universe: pd.DataFrame,
     metrics: pd.DataFrame, prices: dict, scored: dict, picks: dict,
@@ -365,6 +394,13 @@ def build_payload(
     stocks = {
         t: build_stock_entry(t, uni[t], metrics.loc[t], prices[t], scored, ranks, cfg, fundamentals)
         for t in needed
+    }
+
+    # 掲載されなかった銘柄もピン留めできるように、全銘柄の軽い記録を持たせる
+    all_stocks = {
+        t: build_light_entry(t, uni[t], metrics.loc[t], scored, ranks, fundamentals)
+        for t in metrics.index
+        if t in uni
     }
 
     sectors = []
@@ -403,6 +439,7 @@ def build_payload(
         "weights": {tf: {k: _r(v, 3) for k, v in res["weights"].items()} for tf, res in scored.items()},
         "sectors": sectors,
         "stocks": stocks,
+        "all": all_stocks,
     }
 
 

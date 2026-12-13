@@ -440,6 +440,7 @@ body {
 }
 
 .cell {
+  position: relative;   /* ★ボタンを隅に置くため */
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -792,4 +793,230 @@ body {
   }
 
   .modal-head h2 { font-size: 16px; }
+}
+
+/* ---------------------------------------------------------------- ピン留め */
+.watchlist {
+  margin-bottom: 8px;
+  padding: 7px 9px 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.watchlist[hidden] { display: none; }
+
+.watch-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+}
+
+.watch-head h2 { margin: 0; font-size: 12.5px; font-weight: 700; }
+.watch-count { font-size: 10.5px; color: var(--text-faint); }
+.watch-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+
+.watch-btn {
+  appearance: none;
+  font: inherit;
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.watch-btn:hover { border-color: rgb(var(--pos)); color: rgb(var(--pos)); }
+
+.watch-hint { margin: 0; font-size: 11px; color: var(--text-faint); line-height: 1.6; }
+
+.watch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.watch-card {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.watch-card.is-missing {
+  padding: 7px 9px;
+  color: var(--text-faint);
+}
+.watch-missing { font-size: 10.5px; margin-top: 2px; }
+
+.watch-open {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 6px 26px 7px 9px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.watch-open:hover { background: rgba(var(--pos), 0.05); }
+.watch-open:focus-visible { outline: 2px solid rgb(var(--pos)); outline-offset: 1px; }
+
+.watch-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+
+.watch-ticker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+.watch-chg { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.watch-chg.up { color: rgb(var(--pos)); }
+.watch-chg.down { color: rgb(var(--neg)); }
+.watch-chg.flat { color: var(--text-faint); }
+
+.watch-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.watch-price { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+.watch-scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin-top: 5px; }
+
+.watch-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 2px 1px 3px;
+  border-radius: 4px;
+  background: rgba(var(--c), var(--a));
+  font-variant-numeric: tabular-nums;
+}
+.watch-score b { font-size: 9px; font-weight: 700; color: var(--text-muted); }
+.watch-score span { font-size: 11px; font-weight: 700; }
+.watch-score i { font-size: 9px; font-style: normal; color: var(--text-faint); }
+
+/* ---- ★ボタン（タイル・セル・カード・モーダル共通） */
+.pin-btn {
+  position: absolute;
+  top: 1px;
+  right: 2px;
+  z-index: 1;
+  appearance: none;
+  border: none;
+  background: none;
+  padding: 1px 3px;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-faint);
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity .12s ease, color .12s ease;
+}
+.pin-btn:hover { opacity: 1; color: rgb(var(--pos)); }
+.pin-btn.is-on { opacity: 1; color: rgb(var(--pos)); }
+.pin-btn:focus-visible { outline: 2px solid rgb(var(--pos)); outline-offset: 1px; opacity: 1; }
+
+/* 指で押せるように、タッチ環境では常に見えるようにしておく */
+@media (hover: none) {
+  .pin-btn { opacity: 0.75; font-size: 14px; padding: 2px 5px; }
+}
+
+.tile .pin-btn, .cell .pin-btn { top: 0; right: 1px; }
+
+.modal-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.pin-btn-modal {
+  position: static;
+  opacity: 1;
+  font-size: 18px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.modal-limited {
+  margin: 0 0 12px;
+  padding: 9px 11px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* ---- 銘柄を探して追加する欄 */
+.pin-search { position: relative; }
+
+.pin-search-input {
+  appearance: none;
+  font: inherit;
+  font-size: 11.5px;
+  width: 190px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+}
+.pin-search-input:focus-visible { outline: 2px solid rgb(var(--pos)); outline-offset: 1px; }
+
+.pin-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 25;
+  width: max(240px, 100%);
+  max-height: 260px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
+.pin-results[hidden] { display: none; }
+
+.pin-result {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  font-size: 11.5px;
+  color: inherit;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 5px 9px;
+  cursor: pointer;
+}
+.pin-result:last-child { border-bottom: none; }
+.pin-result:hover { background: rgba(var(--pos), 0.09); }
+.pin-result.is-none { color: var(--text-faint); cursor: default; }
+.pin-result-ticker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--text-faint);
+  flex: none;
+}
+.pin-result i { margin-left: auto; font-style: normal; color: rgb(var(--pos)); }
+
+@media (max-width: 900px) {
+  .watch-actions { margin-left: 0; width: 100%; }
+  .pin-search { flex: 1; }
+  .pin-search-input { width: 100%; }
+  .pin-results { left: 0; right: auto; width: 100%; }
 }
